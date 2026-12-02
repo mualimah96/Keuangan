@@ -18,6 +18,21 @@ async function fetchData(action, params = {}, opts = {}) {
   }
 }
 
+// REVISI 6 — ambil beberapa data sekaligus dalam SATU eksekusi server.
+// calls: [[action, params], ...]. Hasil: array {success, data, message} sesuai urutan,
+// atau null bila backend belum mendukung batch (backend lama) / jaringan gagal.
+async function fetchBatch(calls) {
+  try {
+    const qs = new URLSearchParams({ action: 'batch', calls: JSON.stringify(calls) }).toString();
+    const res = await fetch(`${GAS_URL}?${qs}`);
+    const json = await res.json();
+    if (!json.success || !Array.isArray(json.data)) return null;
+    return json.data;
+  } catch (err) {
+    return null;
+  }
+}
+
 async function postData(action, data = {}) {
   try {
     const res = await fetch(GAS_URL, {

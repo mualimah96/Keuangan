@@ -4,6 +4,9 @@
 let currentUser = JSON.parse(localStorage.getItem('ckp_user') || 'null');
 let alokasiCache = [];
 let targetCache = [];
+let pemasukanCache = [];   // REVISI 6: edit berdasarkan id (dulu data ditempel di onclick
+let pengeluaranCache = []; // dan rusak bila catatan memuat tanda petik ')
+let tabunganCache = [];
 const $ = id => document.getElementById(id);
 let chartYearly, chartPie, chartDaily, chartTabungan, chartLaporanPie;
 const monthNames = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
@@ -108,6 +111,7 @@ function bindAuthForms() {
   document.getElementById('btn-logout').addEventListener('click', e => {
     e.preventDefault();
     localStorage.removeItem('ckp_user');
+    cacheClearAll(); // REVISI 6: data keuangan tidak tertinggal di perangkat setelah logout
     currentUser = null;
     document.getElementById('view-app').style.display = 'none';
     document.getElementById('view-auth').style.display = 'flex';
@@ -119,8 +123,10 @@ function enterApp() {
   document.getElementById('view-app').style.display = 'flex';
   document.getElementById('greeting').textContent = `Halo, ${currentUser.nama}! 👋`;
   document.getElementById('user-avatar').textContent = currentUser.nama.charAt(0).toUpperCase();
+  // REVISI 6: data semua menu diminta sekaligus dalam 1 eksekusi server,
+  // dashboard menumpang permintaan yang sama -> pindah menu terasa instan.
+  prefetchData(true);
   navigateTo('dashboard');
-  prefetchData(); // ambil data menu lain saat perangkat santai -> pindah menu terasa instan
 }
 
 // ============================================================
@@ -187,6 +193,14 @@ function renderDashboard(data) {
   document.getElementById('kpi-pemasukan').textContent = formatRupiah(data.totalPemasukanBulan);
   document.getElementById('kpi-pengeluaran').textContent = formatRupiah(data.totalPengeluaranBulan);
   document.getElementById('kpi-tabungan').textContent = formatRupiah(data.totalTabunganBulan);
+  // REVISI 6: total seluruh setoran sepanjang waktu. Bila backend lama belum
+  // mengirim angkanya, dihitung dari data tabungan yang tersimpan di HP.
+  let totalTab = data.totalTabunganKeseluruhan;
+  if (totalTab === undefined) {
+    const c = cacheRead('getTabungan', { userId: currentUser.userId });
+    totalTab = c ? jumlahSetoran(c.data) : null;
+  }
+  $('kpi-tabungan-total').textContent = totalTab === null ? '…' : formatRupiah(totalTab);
 
   const saldo = Number(data.saldoBersih) || 0;
   $('saldo-bersih').textContent = formatRupiah(saldo);
@@ -215,7 +229,8 @@ function renderDashboard(data) {
     type: 'doughnut',
     data: {
       labels: data.pieByCategory.map(p => p.kategori),
-      datasets: [{ data: data.pieByCategory.map(p => p.total), backgroundColor: ['#00b074','#006c46','#6ff8b5','#94a3a0','#003228','#ba1a1a'] }]
+      // REVISI 6: dulu hanya 6 warna, kategori ke-7 dst. tampil tanpa warna
+      datasets: [{ data: data.pieByCategory.map(p => p.total), backgroundColor: data.pieByCategory.map((p, i) => LAP_WARNA[i % LAP_WARNA.length]) }]
     },
     options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
   });
@@ -248,6 +263,7 @@ async function loadPemasukan() {
 
 function renderPemasukan(data) {
   if (!data) return;
+  pemasukanCache = data;
   const sorted = data.slice().sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
   renderPemasukanSummary(sorted);
   const container = document.getElementById('list-pemasukan');
@@ -257,13 +273,15 @@ function renderPemasukan(data) {
       <div class="transaksi-info"><strong>${escapeHtml(p.sumber)}</strong><span>${formatTanggal(p.tanggal)}${p.keterangan ? ' · ' + escapeHtml(p.keterangan) : ''}</span></div>
       <div class="item-actions">
         <span class="transaksi-amount amount-positive">+${formatRupiah(p.nominal)}</span>
-        <button class="btn-icon" onclick='editPemasukan(${JSON.stringify(p)})'>✏️</button>
+        <button class="btn-icon" onclick="editPemasukan('${p.id}')">✏️</button>
         <button class="btn-icon" onclick="deletePemasukan('${p.id}')">🗑️</button>
       </div>
     </div>`).join('') : '<p>Belum ada catatan pemasukan.</p>';
 }
 
-function editPemasukan(p) {
+function editPemasukan(id) {
+  const p = typeof id === 'object' ? id : pemasukanCache.find(x => x.id === id);
+  if (!p) return;
   document.getElementById('pemasukan-id').value = p.id;
   document.getElementById('pemasukan-tanggal').value = toDateInput(p.tanggal);
   document.getElementById('pemasukan-sumber').value = p.sumber;
@@ -403,7 +421,8 @@ function renderPengeluaran(alokasi, data) {
     renderKategoriChips();
   }
   if (!data) return;
-  const sorted = data.sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
+  pengeluaranCache = data;
+  const sorted = data.slice().sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
   renderPengeluaranMobile(sorted);
   const tbody = document.getElementById('list-pengeluaran');
   tbody.innerHTML = sorted.length ? sorted.map(p => `
@@ -414,16 +433,23 @@ function renderPengeluaran(alokasi, data) {
       <td>${escapeHtml(p.metode || '-')}</td>
       <td class="amount-negative">-${formatRupiah(p.nominal)}</td>
       <td>
-        <button class="btn-icon" onclick='editPengeluaran(${JSON.stringify(p)})'>✏️</button>
+        <button class="btn-icon" onclick="editPengeluaran('${p.id}')">✏️</button>
         <button class="btn-icon" onclick="deletePengeluaran('${p.id}')">🗑️</button>
       </td>
     </tr>`).join('') : '<tr><td colspan="6">Belum ada catatan pengeluaran.</td></tr>';
 }
 
-function editPengeluaran(p) {
+function editPengeluaran(id) {
+  const p = typeof id === 'object' ? id : pengeluaranCache.find(x => x.id === id);
+  if (!p) return;
   document.getElementById('pengeluaran-id').value = p.id;
   document.getElementById('pengeluaran-tanggal').value = toDateInput(p.tanggal);
-  document.getElementById('pengeluaran-kategori').value = p.kategori;
+  // REVISI 6: kategori yang alokasinya sudah dihapus tetap bisa dipilih saat edit
+  const selK = document.getElementById('pengeluaran-kategori');
+  if (p.kategori && ![...selK.options].some(o => o.value === p.kategori)) {
+    const o = document.createElement('option'); o.value = o.textContent = p.kategori; selK.appendChild(o);
+  }
+  selK.value = p.kategori;
   syncKategoriChips();
   document.getElementById('pengeluaran-nominal').value = p.nominal;
   document.getElementById('pengeluaran-deskripsi').value = p.deskripsi || '';
@@ -576,24 +602,50 @@ async function promptCicilan(targetId) {
 // ============================================================
 document.getElementById('btn-open-tabungan-form').addEventListener('click', () => {
   const card = document.getElementById('card-tabungan-form');
-  card.style.display = card.style.display === 'none' ? 'block' : 'none';
+  const willShow = card.style.display === 'none';
+  resetTabunganForm();
+  if (willShow) card.style.display = 'block';
 });
 
 async function loadTabungan() {
   await muatSatu('getTabungan', { userId: currentUser.userId }, renderTabungan);
 }
 
+// REVISI 6 — total tabungan = jumlah SEMUA setoran (dulu diambil dari kolom
+// saldo setoran bertanggal terakhir, yang nilainya salah karena bug backend).
+function jumlahSetoran(list) {
+  return (list || []).reduce((s, t) => s + (Number(t.nominalSetor) || 0), 0);
+}
+
+// Urutkan menurut tanggal lalu hitung saldo berjalan di perangkat,
+// sehingga angka di layar selalu cocok dengan jumlah setoran.
+function urutkanTabungan(list) {
+  let saldo = 0;
+  return (list || [])
+    .map((t, i) => ({ t, i, w: new Date(t.tanggal).getTime() }))
+    .sort((a, b) => ((isNaN(a.w) ? Infinity : a.w) - (isNaN(b.w) ? Infinity : b.w)) || (a.i - b.i))
+    .map(x => { saldo += Number(x.t.nominalSetor) || 0; return { ...x.t, saldo }; });
+}
+
 function renderTabungan(data) {
   if (!data) return;
-  const sorted = data.slice().sort((a, b) => new Date(a.tanggal) - new Date(b.tanggal));
-  const saldoAkhir = sorted.length ? sorted[sorted.length - 1].saldoTotal : 0;
-  document.getElementById('tabungan-saldo').textContent = formatRupiah(saldoAkhir);
+  tabunganCache = data;
+  const sorted = urutkanTabungan(data);
+  document.getElementById('tabungan-saldo').textContent = formatRupiah(jumlahSetoran(data));
 
+  // Grafik saldo di akhir tiap bulan, 12 bulan terakhir (sesuai judul kartunya)
+  const now = new Date();
+  const label = [], nilai = [];
+  for (let k = 11; k >= 0; k--) {
+    const akhir = new Date(now.getFullYear(), now.getMonth() - k + 1, 1).getTime();
+    label.push(monthNames[new Date(now.getFullYear(), now.getMonth() - k, 1).getMonth()].slice(0, 3));
+    nilai.push(sorted.reduce((s, t) => (new Date(t.tanggal).getTime() < akhir ? s + (Number(t.nominalSetor) || 0) : s), 0));
+  }
   const ctx = document.getElementById('chart-tabungan');
   if (chartTabungan) chartTabungan.destroy();
   chartTabungan = buatChart(ctx, {
     type: 'line',
-    data: { labels: sorted.map(s => formatTanggal(s.tanggal)), datasets: [{ label: 'Saldo Tabungan', data: sorted.map(s => s.saldoTotal), borderColor: '#003228', backgroundColor: 'rgba(0,50,40,0.08)', fill: true, tension: .3 }] },
+    data: { labels: label, datasets: [{ label: 'Saldo Tabungan', data: nilai, borderColor: '#003228', backgroundColor: 'rgba(0,50,40,0.08)', fill: true, cubicInterpolationMode: 'monotone' }] },
     options: { responsive: true, plugins: { legend: { display: false } } }
   });
 
@@ -601,9 +653,45 @@ function renderTabungan(data) {
   const recent = [...sorted].reverse();
   list.innerHTML = recent.length ? recent.map(s => `
     <div class="transaksi-item">
-      <div class="transaksi-info"><strong>${escapeHtml(s.keterangan || 'Setoran Tabungan')}</strong><span>${formatTanggal(s.tanggal)} · Saldo: ${formatRupiah(s.saldoTotal)}</span></div>
-      <span class="transaksi-amount amount-positive">+${formatRupiah(s.nominalSetor)}</span>
+      <div class="transaksi-info"><strong>${escapeHtml(s.keterangan || 'Setoran Tabungan')}</strong><span>${formatTanggal(s.tanggal)} · Saldo: ${formatRupiah(s.saldo)}</span></div>
+      <div class="item-actions">
+        <span class="transaksi-amount amount-positive">+${formatRupiah(s.nominalSetor)}</span>
+        <button class="btn-icon" onclick="editTabungan('${s.id}')">✏️</button>
+        <button class="btn-icon" onclick="deleteTabungan('${s.id}')">🗑️</button>
+      </div>
     </div>`).join('') : '<p>Belum ada setoran tabungan.</p>';
+}
+
+function resetTabunganForm() {
+  $('form-tabungan').reset();
+  $('tabungan-id').value = '';
+  $('tabungan-form-title').textContent = 'Tambah Setoran';
+  $('btn-cancel-tabungan').style.display = 'none';
+  $('card-tabungan-form').style.display = 'none';
+}
+
+function editTabungan(id) {
+  const t = tabunganCache.find(x => x.id === id);
+  if (!t) return;
+  $('tabungan-id').value = t.id;
+  $('tabungan-tanggal').value = toDateInput(t.tanggal);
+  $('tabungan-nominal').value = t.nominalSetor;
+  $('tabungan-keterangan').value = t.keterangan || '';
+  $('tabungan-form-title').textContent = 'Edit Setoran';
+  $('btn-cancel-tabungan').style.display = 'block';
+  $('card-tabungan-form').style.display = 'block';
+  window.scrollTo(0, 0);
+}
+
+async function deleteTabungan(id) {
+  const t = tabunganCache.find(x => x.id === id);
+  if (!t) return;
+  if (!confirm(`Hapus setoran ${formatRupiah(t.nominalSetor)} tanggal ${formatTanggal(t.tanggal)}?`)) return;
+  showLoading(true);
+  const result = await postData('deleteTabungan', { id, userId: currentUser.userId });
+  showLoading(false);
+  showNotif(result.message, result.success ? 'success' : 'error');
+  if (result.success) loadTabungan();
 }
 
 // ============================================================
@@ -749,11 +837,16 @@ function renderLaporan(data, alokasi) {
 
   // ---- Tabel pemasukan & tabungan ----
   document.getElementById('laporan-pemasukan').innerHTML = (data.pemasukan || []).length
-    ? data.pemasukan.map(p => `<tr><td>${formatTanggal(p.tanggal)}</td><td>${escapeHtml(p.sumber)}</td><td>${escapeHtml(p.keterangan || '-')}</td><td>${formatRupiah(p.nominal)}</td></tr>`).join('')
+    ? data.pemasukan.slice().sort((a, b) => new Date(a.tanggal) - new Date(b.tanggal)).map(p => `<tr><td>${formatTanggal(p.tanggal)}</td><td>${escapeHtml(p.sumber)}</td><td>${escapeHtml(p.keterangan || '-')}</td><td>${formatRupiah(p.nominal)}</td></tr>`).join('')
     : '<tr><td colspan="4">Tidak ada data.</td></tr>';
 
+  // REVISI 6: kolom Saldo diambil dari saldo berjalan seluruh setoran (bila data
+  // tabungan lengkap sudah ada di HP), supaya cocok dengan halaman Tabungan.
+  const cTab = cacheRead('getTabungan', { userId: currentUser.userId });
+  const saldoPer = {};
+  if (cTab) urutkanTabungan(cTab.data).forEach(t => { saldoPer[t.id] = t.saldo; });
   document.getElementById('laporan-tabungan').innerHTML = (data.tabungan || []).length
-    ? data.tabungan.map(s => `<tr><td>${formatTanggal(s.tanggal)}</td><td>${formatRupiah(s.nominalSetor)}</td><td>${formatRupiah(s.saldoTotal)}</td><td>${escapeHtml(s.keterangan || '-')}</td></tr>`).join('')
+    ? urutkanTabungan(data.tabungan).map(s => `<tr><td>${formatTanggal(s.tanggal)}</td><td>${formatRupiah(s.nominalSetor)}</td><td>${formatRupiah(s.id in saldoPer ? saldoPer[s.id] : s.saldoTotal)}</td><td>${escapeHtml(s.keterangan || '-')}</td></tr>`).join('')
     : '<tr><td colspan="4">Tidak ada data.</td></tr>';
 }
 
@@ -895,16 +988,18 @@ function bindForms() {
       nominal: document.getElementById('tabungan-nominal').value,
       keterangan: document.getElementById('tabungan-keterangan').value
     };
+    const idTab = document.getElementById('tabungan-id').value;
     showLoading(true);
-    const result = await postData('addTabungan', payload);
+    const result = await postData(idTab ? 'updateTabungan' : 'addTabungan', idTab ? { ...payload, id: idTab } : payload);
     showLoading(false);
     showNotif(result.message, result.success ? 'success' : 'error');
-    if (result.success) { e.target.reset(); document.getElementById('card-tabungan-form').style.display = 'none'; loadTabungan(); }
+    if (result.success) { resetTabunganForm(); loadTabungan(); }
   });
 
   // Tombol batal edit (Alokasi & Target)
   $('btn-cancel-alokasi').addEventListener('click', resetAlokasiForm);
   $('btn-cancel-target').addEventListener('click', resetTargetForm);
+  $('btn-cancel-tabungan').addEventListener('click', resetTabunganForm);
 
   // Chip sumber pemasukan (tampilan HP)
   document.querySelectorAll('#sumber-chips .chip').forEach(chip => {
@@ -935,6 +1030,7 @@ function bindForms() {
 function buatChart(canvas, config) {
   try {
     if (!canvas || typeof Chart === 'undefined') return null;
+    config.options = Object.assign({ maintainAspectRatio: false }, config.options || {});
     return new Chart(canvas, config);
   } catch (e) {
     console.warn('Grafik tidak bisa digambar:', e);
@@ -1084,7 +1180,7 @@ function renderPengeluaranMobile(list) {
       <div class="transaksi-info"><strong>${escapeHtml(p.deskripsi || p.kategori)}</strong><span>${escapeHtml(p.metode || '-')} • ${formatTanggal(p.tanggal)}</span></div>
       <div class="item-actions">
         <span class="transaksi-amount amount-negative">-${formatRupiah(p.nominal)}</span>
-        <button class="btn-icon" onclick='editPengeluaran(${JSON.stringify(p)})'>✏️</button>
+        <button class="btn-icon" onclick="editPengeluaran('${p.id}')">✏️</button>
         <button class="btn-icon" onclick="deletePengeluaran('${p.id}')">🗑️</button>
       </div>
     </div>`).join('') : '<p>Belum ada catatan pengeluaran.</p>';

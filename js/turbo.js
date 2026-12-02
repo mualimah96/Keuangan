@@ -11,6 +11,16 @@
 //             tidak kena "cold start" yang lama.
 //  5. Perf  — ketik Perf.table() di Console untuk melihat waktu tiap aksi.
 //
+// REVISI 6:
+//  6. Batch — beberapa data yang dibutuhkan sekaligus diambil dalam SATU
+//             eksekusi server (aksi 'batch'). Backend lama tetap didukung:
+//             bila batch ditolak, otomatis kembali ke permintaan satu per satu.
+//  7. Simpan tidak lagi MENGHAPUS data tersimpan di HP, hanya menandainya
+//             "basi". Pindah menu setelah menyimpan tetap tampil instan,
+//             lalu angka terbaru menyusul dalam hitungan detik.
+//  8. Setelah menyimpan, semua data menu lain disegarkan di belakang layar
+//             dalam 1 eksekusi, sehingga menu berikutnya sudah segar.
+//
 // TIDAK mengubah backend, URL /exec, nama aksi, maupun data di Sheets.
 // Semua cache hanya disimpan di HP/browser pemakai (localStorage).
 // ============================================================
@@ -46,6 +56,18 @@ function cacheWrite(action, params, data) {
   try {
     localStorage.setItem(_kunciCache(action, params), JSON.stringify({ at: Date.now(), data }));
   } catch (e) { /* kuota penuh atau mode privat — abaikan, app tetap jalan */ }
+}
+
+// Tandai semua data tersimpan sebagai basi (datanya tetap ada untuk ditampilkan dulu)
+function cacheMarkStale() {
+  try {
+    Object.keys(localStorage)
+      .filter(k => k.indexOf(TURBO.prefix) === 0)
+      .forEach(k => {
+        const o = JSON.parse(localStorage.getItem(k) || 'null');
+        if (o && typeof o.at === 'number') { o.basi = true; localStorage.setItem(k, JSON.stringify(o)); }
+      });
+  } catch (e) { cacheClearAll(); }
 }
 
 function cacheClearAll() {
@@ -98,7 +120,8 @@ async function fetchTurbo(action, params, opts) {
   });
 
   _inflight[k] = p;
-  p.then(() => { delete _inflight[k]; }, () => { delete _inflight[k]; });
+  const hapus = () => { if (_inflight[k] === p) delete _inflight[k]; };
+  p.then(hapus, hapus);
   return p;
 }
 window.fetchData = fetchTurbo;
@@ -112,10 +135,69 @@ async function postTurbo(action, data) {
   const t0 = Date.now();
   const res = await _postDataAsli(action, data);
   Perf.catat(action, Date.now() - t0, false);
-  if (res && res.success) { _writeEpoch++; cacheClearAll(); }
+  if (res && res.success && action !== 'login' && action !== 'register') {
+    _writeEpoch++;
+    cacheMarkStale();
+    jadwalSegarkan();
+  }
   return res;
 }
+
+// Segarkan data semua menu di belakang layar beberapa saat setelah menyimpan
+let _segarTimer = null;
+function jadwalSegarkan() {
+  clearTimeout(_segarTimer);
+  _segarTimer = setTimeout(() => prefetchData(true), 2500);
+}
 window.postData = postTurbo;
+
+// ------------------------------------------------------------
+// Ambil beberapa data sekaligus: 1 eksekusi (batch) bila backend mendukung
+// ------------------------------------------------------------
+let _batchDidukung = true;
+
+// Mengembalikan array data sesuai urutan permintaan (null untuk yang gagal).
+// Permintaan yang sedang berjalan (mis. dari prefetch) ditumpangi, sisanya
+// digabung jadi satu batch.
+function fetchMany(permintaan, opts) {
+  const kunci = permintaan.map(([a, p]) => _writeEpoch + '|' + _kunciCache(a, p));
+  const sisa = permintaan.filter((r, i) => !_inflight[kunci[i]]);
+  if (sisa.length === 1) fetchTurbo(sisa[0][0], sisa[0][1], opts);
+  else if (sisa.length > 1) _mulaiBatch(sisa, opts);
+  return Promise.all(kunci.map(k => _inflight[k]));
+}
+
+function _mulaiBatch(permintaan, opts) {
+  const t0 = Date.now();
+  const diam = !!(opts && opts.diam);
+  const semua = (async () => {
+    const hasil = _batchDidukung ? await fetchBatch(permintaan) : null;
+    if (hasil) {
+      Perf.catat('batch(' + permintaan.map(x => x[0]).join(',') + ')', Date.now() - t0, false);
+      return hasil.map((r, i) => {
+        if (r && r.success) { cacheWrite(permintaan[i][0], permintaan[i][1], r.data); return r.data; }
+        if (!diam) showNotif('Gagal memuat data: ' + ((r && r.message) || 'tidak diketahui'), 'error');
+        return null;
+      });
+    }
+    // Backend lama (belum ada aksi batch) -> satu per satu, seperti sebelumnya
+    _batchDidukung = false;
+    return Promise.all(permintaan.map(([a, p]) => {
+      const t1 = Date.now();
+      return _fetchDataAsli(a, p, opts).then(res => {
+        Perf.catat(a, Date.now() - t1, false);
+        if (res !== null && res !== undefined) cacheWrite(a, p, res);
+        return res;
+      });
+    }));
+  })();
+  permintaan.forEach(([a, p], i) => {
+    const k = _writeEpoch + '|' + _kunciCache(a, p);
+    const pi = semua.then(arr => arr[i], () => null);
+    _inflight[k] = pi;
+    pi.then(() => { if (_inflight[k] === pi) delete _inflight[k]; });
+  });
+}
 
 // ------------------------------------------------------------
 // SWR — tampilkan cache dulu, lalu segarkan dari server
@@ -137,13 +219,11 @@ async function muatSWR(permintaan, render) {
 
   // Masih sangat segar DAN sudah tergambar? Tidak perlu menembak server lagi.
   const palingTua = adaSemua ? Math.min(...hits.map(h => h.at)) : 0;
-  if (adaSemua && cacheTerender && Date.now() - palingTua < TURBO.segarMs) {
+  if (adaSemua && cacheTerender && !hits.some(h => h.basi) && Date.now() - palingTua < TURBO.segarMs) {
     return hits.map(h => h.data);
   }
 
-  const segar = await Promise.all(
-    permintaan.map(([a, p]) => fetchTurbo(a, p, { diam: adaSemua }))
-  );
+  const segar = await fetchMany(permintaan, { diam: adaSemua });
   if (!adaSemua) showLoading(false);
 
   // Server gagal: pertahankan tampilan dari cache, jangan kosongkan layar.
@@ -181,21 +261,27 @@ function warmUpServer() {
 // Prefetch — ambil data halaman lain saat perangkat sedang santai,
 // supaya pindah menu terasa instan sejak kunjungan pertama.
 // ------------------------------------------------------------
-function prefetchData() {
+// REVISI 6: semua data yang belum ada / sudah basi diambil dalam SATU batch.
+function prefetchData(segera) {
   if (!currentUser) return;
-  const nanti = window.requestIdleCallback || (fn => setTimeout(fn, 1200));
-  nanti(() => {
+  const jalan = () => {
+    if (!currentUser) return;
     const userId = currentUser.userId;
     const { month, year } = getFilterPeriod();
-    [
+    const perlu = [
+      ['getDashboard', { userId, month, year }],
       ['getAlokasi', { userId }],
       ['getPengeluaran', { userId }],
       ['getPemasukan', { userId }],
       ['getTabungan', { userId }],
       ['getTarget', { userId }],
       ['getLaporan', { userId, month, year }]
-    ].forEach(([a, p]) => {
-      if (!cacheRead(a, p)) fetchTurbo(a, p, { diam: true });
+    ].filter(([a, p]) => {
+      const c = cacheRead(a, p);
+      return !c || c.basi || Date.now() - c.at >= TURBO.segarMs;
     });
-  });
+    if (perlu.length) fetchMany(perlu, { diam: true });
+  };
+  if (segera) jalan();
+  else (window.requestIdleCallback || (fn => setTimeout(fn, 600)))(jalan);
 }

@@ -6,7 +6,7 @@
 <title>CatatanKeu — Catatan Keuangan Personal</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=6">
 
 <!-- PWA: manifest, ikon, warna tema -->
 <link rel="manifest" href="manifest.json">
@@ -115,8 +115,12 @@
           <div class="kpi-value" id="kpi-pengeluaran">Rp 0</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-top"><span>Total Tabungan</span><span class="kpi-icon kpi-icon-green">🐔</span></div>
+          <div class="kpi-top"><span>Tabungan Bulan Ini</span><span class="kpi-icon kpi-icon-green">🐔</span></div>
           <div class="kpi-value" id="kpi-tabungan">Rp 0</div>
+        </div>
+        <div class="kpi-card kpi-tabungan-total">
+          <div class="kpi-top"><span>Total Tabungan Keseluruhan</span><span class="kpi-icon kpi-icon-green">💰</span></div>
+          <div class="kpi-value" id="kpi-tabungan-total">Rp 0</div>
         </div>
       </div>
       <div class="quick-actions mobile-only">
@@ -135,11 +139,11 @@
           <div class="card-head">
             <div><h3>Tren Finansial Tahunan</h3><p>Perbandingan pemasukan, pengeluaran, tabungan</p></div>
           </div>
-          <canvas id="chart-yearly" height="220"></canvas>
+          <div class="chart-box"><canvas id="chart-yearly"></canvas></div>
         </div>
         <div class="card">
           <div class="card-head"><div><h3>Pengeluaran per Kategori</h3><p>Distribusi bulan ini</p></div></div>
-          <canvas id="chart-pie" height="220"></canvas>
+          <div class="chart-box"><canvas id="chart-pie"></canvas></div>
         </div>
       </div>
       <div class="card">
@@ -147,7 +151,7 @@
           <div><h3>Tren Pengeluaran Harian</h3></div>
           <button id="btn-download-jpg" class="btn-secondary">⬇ Unduh Dashboard JPG</button>
         </div>
-        <canvas id="chart-daily" height="180"></canvas>
+        <div class="chart-box chart-box-wide"><canvas id="chart-daily"></canvas></div>
       </div>
     </section>
 
@@ -271,21 +275,24 @@
         <button class="btn-primary" id="btn-open-tabungan-form">+ Tambah Setoran</button>
       </div>
       <div class="card" id="card-tabungan-form" style="display:none">
+        <h3 id="tabungan-form-title">Tambah Setoran</h3>
         <form id="form-tabungan" class="form-grid">
+          <input type="hidden" id="tabungan-id">
           <label>Tanggal<input type="date" id="tabungan-tanggal" required></label>
           <label>Nominal Setor (Rp)<input type="number" id="tabungan-nominal" min="0" required></label>
           <label>Keterangan<input type="text" id="tabungan-keterangan"></label>
           <button type="submit" class="btn-primary btn-block">✓ Simpan Setoran</button>
+          <button type="button" class="btn-secondary btn-block" id="btn-cancel-tabungan" style="display:none">Batal Edit</button>
         </form>
       </div>
-      <div class="grid-2">
+      <div class="grid-2 grid-tabungan">
         <div class="card">
           <p class="eyebrow">SALDO TABUNGAN TOTAL</p>
           <div class="big-number" id="tabungan-saldo">Rp 0</div>
         </div>
         <div class="card">
           <h3>Tren Tabungan 12 Bulan</h3>
-          <canvas id="chart-tabungan" height="180"></canvas>
+          <div class="chart-box"><canvas id="chart-tabungan"></canvas></div>
         </div>
       </div>
       <div class="card">
@@ -329,7 +336,7 @@
         <div class="grid-2">
           <div class="card">
             <div class="card-head"><div><h3>Persentase Alokasi</h3><p>Porsi tiap kategori terhadap total pengeluaran</p></div></div>
-            <canvas id="chart-laporan-pie" height="240"></canvas>
+            <div class="chart-box"><canvas id="chart-laporan-pie"></canvas></div>
           </div>
           <div class="card">
             <div class="card-head"><div><h3>Ringkasan Total Budget</h3><p>Budget vs realisasi per kategori</p></div></div>
@@ -379,9 +386,9 @@
   <div class="install-banner-actions"><button id="btn-ios-dismiss" class="btn-secondary">Mengerti</button></div>
 </div>
 
-<script src="js/config.js"></script>
-<script src="js/api.js"></script>
-<script src="js/turbo.js"></script>
-<script src="js/app.js"></script>
+<script src="js/config.js?v=6"></script>
+<script src="js/api.js?v=6"></script>
+<script src="js/turbo.js?v=6"></script>
+<script src="js/app.js?v=6"></script>
 </body>
 </html>

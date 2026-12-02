@@ -8,16 +8,16 @@
 
 // Naikkan angka versi ini setiap kali css/js/html direvisi,
 // supaya pengguna lama otomatis dapat versi terbaru.
-const CACHE_VERSION = 'catatankeu-v4';
+const CACHE_VERSION = 'catatankeu-v6';
 
 const APP_SHELL = [
   './',
   './index.html',
-  './css/style.css',
-  './js/config.js',
-  './js/api.js',
-  './js/turbo.js',
-  './js/app.js',
+  './css/style.css?v=6',
+  './js/config.js?v=6',
+  './js/api.js?v=6',
+  './js/turbo.js?v=6',
+  './js/app.js?v=6',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

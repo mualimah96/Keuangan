@@ -515,3 +515,91 @@ a { text-decoration: none; color: inherit; }
   .lap-items li span em { font-size: 11px; white-space: nowrap; }
   .lap-kosong { grid-area: items; margin: 0; align-self: center; }
 }
+
+/* ============================================================
+   REVISI 6 — TAMPILAN DESKTOP PROFESIONAL
+   Hanya tata letak. Fungsi, menu, dan isi tidak berubah.
+   Tampilan HP (≤ 900px) tetap seperti revisi 5.
+   ============================================================ */
+
+/* Kotak grafik bertinggi tetap (dulu grafik melar mengikuti lebar layar) */
+.chart-box { position: relative; height: 280px; width: 100%; }
+.chart-box-wide { height: 260px; }
+.chart-box canvas { max-width: 100%; }
+
+@media (min-width: 901px) {
+  /* Sidebar tetap di tempat saat halaman digulir */
+  .sidebar {
+    position: sticky; top: 0; height: 100vh; overflow-y: auto;
+    box-shadow: 1px 0 0 rgba(255,255,255,.04);
+  }
+  .nav-item { display: flex; align-items: center; gap: 10px; transition: background .15s, color .15s; }
+  .sidebar-logout:hover { background: rgba(255,255,255,0.06); border-radius: var(--radius-sm); }
+
+  /* Area konten: lebar terbaca, rata tengah di layar besar */
+  .main-content { padding: 0 40px 40px; }
+  .main-content > .topbar,
+  .main-content > .page { max-width: 1280px; margin-left: auto; margin-right: auto; }
+
+  /* Bilah atas menempel saat digulir */
+  .topbar {
+    position: sticky; top: 0; z-index: 20; margin-bottom: 20px;
+    padding: 18px 0 14px; background: var(--surface);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--surface-container);
+  }
+  .main-content > .topbar { margin-left: auto; margin-right: auto; }
+
+  .page-head h1, .page-head-row h1 { font-size: 26px; letter-spacing: -.2px; }
+
+  /* Kartu */
+  .card, .kpi-card, .target-card { border: 1px solid #edf0ef; box-shadow: 0 1px 3px rgba(16,24,40,.04), 0 4px 16px rgba(16,24,40,.04); }
+  .grid-2 { gap: 20px; align-items: start; }
+
+  /* KPI: 4 kartu sejajar */
+  #page-dashboard .kpi-row { grid-template-columns: repeat(4, 1fr); }
+  .kpi-card { display: flex; flex-direction: column; justify-content: space-between; min-height: 112px; }
+  .kpi-value { font-size: 22px; letter-spacing: -.3px; }
+
+  /* Tabel riwayat: tinggi terbatas, judul kolom menempel */
+  .history-card .table-wrap { max-height: 560px; overflow-y: auto; }
+  .data-table thead th { position: sticky; top: 0; background: #fff; z-index: 1; }
+  .data-table tbody tr:hover { background: var(--surface-container-low); }
+  .data-table td:nth-child(5) { text-align: right; font-weight: 600; }
+  #page-pengeluaran .data-table th:nth-child(5) { text-align: right; }
+
+  /* Daftar transaksi: baris rapi dengan hover */
+  .list-transaksi { gap: 0; max-height: 520px; }
+  .transaksi-item { padding: 12px 8px; border-radius: var(--radius-sm); }
+  .transaksi-item:hover { background: var(--surface-container-low); }
+  .item-actions { align-items: center; }
+  .item-actions .transaksi-amount { margin-right: 6px; }
+
+  /* Pemasukan & Alokasi: form di kiri lebih ramping, daftar di kanan lebih lebar */
+  #page-pemasukan .grid-2, #page-alokasi .grid-2 { grid-template-columns: minmax(320px, 2fr) 3fr; }
+
+  /* Tabungan: kartu saldo ramping di kiri, grafik lebar di kanan */
+  .grid-tabungan { grid-template-columns: minmax(280px, 1fr) 2fr; align-items: stretch; }
+  .grid-tabungan > .card:first-child { display: flex; flex-direction: column; justify-content: center; }
+  .grid-tabungan .big-number { font-size: 34px; letter-spacing: -.5px; color: var(--primary); }
+  #card-tabungan-form .form-grid, #card-target-form .form-grid { max-width: 560px; }
+
+  /* Tombol */
+  .btn-secondary:hover { background: var(--surface-container); }
+  .btn-icon { border-radius: 6px; }
+  .btn-icon:hover { background: var(--surface-container); }
+}
+
+/* Layar laptop kecil: KPI dashboard 2 × 2 */
+@media (min-width: 901px) and (max-width: 1180px) {
+  #page-dashboard .kpi-row { grid-template-columns: repeat(2, 1fr); }
+  .main-content { padding: 0 24px 32px; }
+}
+
+/* HP: 4 kartu dashboard jadi 2 × 2 (laporan tetap 2 + 1) */
+@media (max-width: 900px) {
+  .kpi-row .kpi-card:nth-child(3) { grid-column: auto; }
+  #laporan-summary .kpi-card:nth-child(3) { grid-column: 1 / -1; }
+  .chart-box { height: 230px; }
+  .chart-box-wide { height: 200px; }
+}
